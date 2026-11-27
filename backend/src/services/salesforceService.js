@@ -5,6 +5,7 @@ import {
   decryptToken,
   generateOAuthState,
   verifyOAuthState,
+  generatePKCE,
 } from '../utils/cryptoHelper.js';
 import {
   findConnectionByWorkspaceId,
@@ -66,10 +67,13 @@ export function getAuthorizationUrl({ workspaceId, userId, environment = 'produc
       ? config.salesforce.sandboxLoginUrl
       : config.salesforce.loginUrl;
 
+  const { codeVerifier, codeChallenge } = generatePKCE();
+
   const state = generateOAuthState({
     workspaceId,
     userId: userId || 'anonymous',
     environment,
+    codeVerifier,
   });
 
   const params = new URLSearchParams({
@@ -79,6 +83,8 @@ export function getAuthorizationUrl({ workspaceId, userId, environment = 'produc
     scope: 'api refresh_token id web',
     state,
     prompt: 'consent',
+    code_challenge: codeChallenge,
+    code_challenge_method: 'S256',
   });
 
   const isSampleClientId =
@@ -101,7 +107,7 @@ export async function handleOAuthCallback({ code, state, customFetch = null }) {
 
   // 1. Validate State and CSRF token
   const statePayload = verifyOAuthState(state);
-  const { workspaceId, userId, environment } = statePayload;
+  const { workspaceId, userId, environment, codeVerifier } = statePayload;
 
   const loginBaseUrl =
     environment === 'sandbox'
@@ -117,6 +123,10 @@ export async function handleOAuthCallback({ code, state, customFetch = null }) {
     client_secret: config.salesforce.clientSecret,
     redirect_uri: config.salesforce.redirectUri,
   });
+
+  if (codeVerifier) {
+    bodyParams.append('code_verifier', codeVerifier);
+  }
 
   const fetchFn = customFetch || globalThis.fetch;
   let tokenData;

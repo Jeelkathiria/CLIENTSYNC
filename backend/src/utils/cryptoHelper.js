@@ -106,3 +106,12 @@ export function verifyOAuthState(stateString, maxAgeMs = 10 * 60 * 1000) {
 
   return payload;
 }
+
+/**
+ * Generates an RFC 7636 PKCE code_verifier and code_challenge (S256).
+ */
+export function generatePKCE() {
+  const codeVerifier = crypto.randomBytes(32).toString('base64url');
+  const codeChallenge = crypto.createHash('sha256').update(codeVerifier).digest('base64url');
+  return { codeVerifier, codeChallenge };
+}
