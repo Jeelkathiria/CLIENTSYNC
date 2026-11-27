@@ -43,6 +43,7 @@ export default function SalesforceConnectModal({ isOpen, onClose, onSelectSchema
   const [objectFields, setObjectFields] = useState(null);
   const [isLoading, setIsLoading] = useState(false);
   const [filterType, setFilterType] = useState('all'); // 'all', 'standard', 'custom'
+  const [showConfigGuide, setShowConfigGuide] = useState(false);
 
   // Fetch status on modal open
   useEffect(() => {
@@ -78,8 +79,13 @@ export default function SalesforceConnectModal({ isOpen, onClose, onSelectSchema
   // Handle Initiating Real OAuth Connect
   const handleConnect = async () => {
     setIsLoading(true);
+    setShowConfigGuide(false);
     const authData = await initiateSalesforceConnect(environment);
     setIsLoading(false);
+    if (authData?.isSampleClientId) {
+      setShowConfigGuide(true);
+      return;
+    }
     if (authData?.authUrl) {
       // In production/browser, redirect to Salesforce OAuth
       window.location.href = authData.authUrl;
@@ -182,6 +188,47 @@ export default function SalesforceConnectModal({ isOpen, onClose, onSelectSchema
 
         {/* Modal Body */}
         <div className="flex-1 overflow-y-auto p-6 space-y-6">
+
+          {/* Connected App Setup Guide Notice */}
+          {showConfigGuide && (
+            <div className="p-4 bg-amber-50 border border-amber-300 rounded-xl space-y-3 shadow-xs">
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex items-start gap-2.5">
+                  <AlertCircle className="w-5 h-5 text-amber-600 mt-0.5 flex-shrink-0" />
+                  <div>
+                    <h4 className="text-xs font-bold text-amber-900">
+                      Real Salesforce OAuth Requires a Connected App Consumer Key
+                    </h4>
+                    <p className="text-xs text-amber-800 mt-0.5 leading-relaxed">
+                      Your <code className="font-mono bg-white/70 px-1 py-0.2 rounded">backend/.env</code> file has <code className="font-mono bg-white/70 px-1 py-0.2 rounded">SALESFORCE_CLIENT_ID</code> set to a placeholder key. Salesforce will return <code className="font-mono bg-white/70 px-1 py-0.2 rounded">invalid_client_id</code> until you enter a real Connected App Consumer Key.
+                    </p>
+                  </div>
+                </div>
+                <button
+                  onClick={() => setShowConfigGuide(false)}
+                  className="p-1 text-amber-500 hover:text-amber-800 rounded"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="flex items-center gap-2 pt-1 flex-wrap">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowConfigGuide(false);
+                    handleSimulateDemo();
+                  }}
+                  className="px-3.5 py-1.5 text-xs font-semibold text-white bg-teal hover:bg-teal-hover rounded-lg shadow-teal-sm cursor-pointer"
+                >
+                  Use High-Fidelity Demo Org Mode (1-Click)
+                </button>
+                <span className="text-[11px] text-amber-800">
+                  Instantly discovers Contact, Lead, and Custom Objects without any setup.
+                </span>
+              </div>
+            </div>
+          )}
           
           {/* Connection Status Card */}
           <div className={`p-5 rounded-xl border transition-all ${

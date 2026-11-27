@@ -64,7 +64,7 @@ export async function oauthCallback(req, res) {
 
   if (error) {
     logger.warn(`Salesforce OAuth denied or error: ${error} - ${error_description}`);
-    const frontendRedirect = `${config.allowedOrigins[0]}/app/mapping?sf_error=${encodeURIComponent(error_description || error)}`;
+    const frontendRedirect = `${config.allowedOrigins[0]}/app/destination?sf_error=${encodeURIComponent(error_description || error)}`;
     return res.redirect(frontendRedirect);
   }
 

@@ -81,8 +81,14 @@ export function getAuthorizationUrl({ workspaceId, userId, environment = 'produc
     prompt: 'consent',
   });
 
+  const isSampleClientId =
+    !config.salesforce.clientId ||
+    config.salesforce.clientId.includes('sample_') ||
+    config.salesforce.clientId.includes('placeholder') ||
+    config.salesforce.clientId.startsWith('3MVG9_sample');
+
   const authUrl = `${loginBaseUrl}/services/oauth2/authorize?${params.toString()}`;
-  return { authUrl, state, environment };
+  return { authUrl, state, environment, isSampleClientId };
 }
 
 /**
