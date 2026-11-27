@@ -21,10 +21,12 @@ import {
 } from 'lucide-react';
 import PageHeader from '../components/common/PageHeader';
 import Modal from '../components/common/Modal';
+import MigrationStepIndicator from '../components/common/MigrationStepIndicator';
 import { useApp } from '../context/AppContext';
 import { parseCSV } from '../utils/csvParser';
 import { calculateSHA256 } from '../utils/hashHelper';
 import { detectSourceSchema } from '../utils/schemaDetection';
+import { PIPELINE_STAGES } from '../utils/pipelineLifecycle';
 
 export default function NewImport() {
   const navigate = useNavigate();
@@ -197,6 +199,13 @@ export default function NewImport() {
     }
   };
 
+  const handleProceedToSourceSchema = () => {
+    if (previewData) {
+      loadCustomCSV(previewData.name, previewData.size, previewData.content, previewData.fileHash);
+      navigate('/app/source-schema');
+    }
+  };
+
   const handleProceedToMapping = () => {
     if (previewData) {
       loadCustomCSV(previewData.name, previewData.size, previewData.content, previewData.fileHash);
@@ -246,9 +255,12 @@ export default function NewImport() {
 
   return (
     <div className="space-y-6">
+      {/* 7-Step Migration Indicator */}
+      <MigrationStepIndicator currentStage={PIPELINE_STAGES.UPLOAD} />
+
       {/* Header */}
       <PageHeader
-        title="New Import"
+        title="CSV Upload & Ingestion"
         subtitle="Upload customer datasets in CSV format with automatic SHA-256 duplicate detection and schema validation."
       />
 
@@ -513,12 +525,11 @@ export default function NewImport() {
               </button>
               <button
                 type="button"
-                onClick={handleProceedToMapping}
+                onClick={handleProceedToSourceSchema}
                 disabled={isUploading || !previewData}
-                className="inline-flex items-center gap-2 px-5 py-2.5 text-xs font-semibold text-white bg-teal hover:bg-teal-hover rounded-lg shadow-teal-sm transition-all disabled:opacity-50"
+                className="inline-flex items-center gap-2 px-5 py-2.5 text-xs font-semibold text-white bg-teal hover:bg-teal-hover rounded-lg shadow-teal-sm transition-all disabled:opacity-50 cursor-pointer"
               >
-                <Layers className="w-4 h-4" />
-                <span>Proceed to CRM Schema Mapping</span>
+                <span>Review Source Schema (Step 2)</span>
                 <ArrowRight className="w-4 h-4" />
               </button>
             </div>

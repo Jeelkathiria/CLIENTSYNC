@@ -179,11 +179,11 @@ export function parseDateComponents(rawVal, columnDateFormat = null) {
             // Ambiguous: check columnDateFormat or default to Day first
             if (columnDateFormat?.order === 'MM-DD-YYYY') {
               if (isValidCalendarDate(yr, num1, num2)) {
-                return { year: yr, month: num1, day: num2 };
+                return { year: yr, month: num1, day: num2, isAmbiguous: true };
               }
             } else {
               if (isValidCalendarDate(yr, num2, num1)) {
-                return { year: yr, month: num2, day: num1 };
+                return { year: yr, month: num2, day: num1, isAmbiguous: true };
               }
             }
           }
@@ -308,6 +308,55 @@ export function detectPassedDateFormat(vals = []) {
     dayFirstSignals,
     monthFirstSignals,
     yearFirstSignals,
+  };
+}
+
+/**
+ * Analyzes the date profile of a dataset column:
+ * Inferred dominant format, delimiter, ambiguous dates, Excel serial counts, and textual months.
+ */
+export function analyzeDateColumnProfile(values = [], columnHeader = '') {
+  const passedDetection = detectPassedDateFormat(values);
+  let totalNonEmpty = 0;
+  let normalizedCount = 0;
+  let ambiguousCount = 0;
+  let invalidCount = 0;
+  let excelSerialCount = 0;
+  let textMonthCount = 0;
+
+  values.forEach(v => {
+    if (v === undefined || v === null || String(v).trim() === '') return;
+    totalNonEmpty++;
+    const str = String(v).trim();
+    if (/^\d{5}$/.test(str)) excelSerialCount++;
+    if (/[a-zA-Z]/.test(str)) textMonthCount++;
+
+    const parsed = parseDateComponents(str, passedDetection);
+    if (!parsed) {
+      invalidCount++;
+    } else if (parsed.isAmbiguous) {
+      ambiguousCount++;
+    } else {
+      normalizedCount++;
+    }
+  });
+
+  const totalValid = normalizedCount + ambiguousCount;
+  const confidence = totalNonEmpty > 0 ? Math.round((totalValid / totalNonEmpty) * 100) : 100;
+
+  return {
+    columnHeader,
+    totalNonEmpty,
+    dominantFormat: passedDetection.formatPattern,
+    dominantDelimiter: passedDetection.dominantDelimiter,
+    hasStrongSignal: passedDetection.hasStrongSignal,
+    confidence,
+    normalizedCount,
+    ambiguousCount,
+    invalidCount,
+    excelSerialCount,
+    textMonthCount,
+    sampleValidDate: passedDetection.samplePassed,
   };
 }
 

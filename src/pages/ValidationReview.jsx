@@ -28,8 +28,10 @@ import PageHeader from '../components/common/PageHeader';
 import Modal from '../components/common/Modal';
 import EmptyState from '../components/common/EmptyState';
 import Pagination from '../components/common/Pagination';
+import MigrationStepIndicator from '../components/common/MigrationStepIndicator';
 import { useApp } from '../context/AppContext';
 import { EXPORT_OPTIONS } from '../utils/exportEngine';
+import { PIPELINE_STAGES, STAGE_STATUS } from '../utils/pipelineLifecycle';
 
 export default function ValidationReview() {
   const navigate = useNavigate();
@@ -238,17 +240,27 @@ export default function ValidationReview() {
 
   return (
     <div className="space-y-6">
+      {/* 7-Step Migration Indicator */}
+      <MigrationStepIndicator currentStage={PIPELINE_STAGES.VALIDATION} />
+
       {/* Page Header */}
       <PageHeader
-        title="Final Validation & Migration-Ready Export"
-        subtitle={`Validate transformed records against ${currentSchema?.name || 'Destination CRM'} and generate migration-ready files.`}
+        title="Final Destination Schema Validation"
+        subtitle={`Validate transformed records against ${currentSchema?.name || 'Destination CRM'} constraints, required fields, and duplicate policies.`}
         actions={
-          <div className="flex items-center gap-2.5">
+          <div className="flex items-center gap-2 flex-wrap">
+            <button
+              onClick={() => navigate('/app/transformations')}
+              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-content-primary bg-white border border-border rounded-lg hover:bg-surface-subtle transition-colors"
+            >
+              <span>← Transformations</span>
+            </button>
+
             <button
               type="button"
               onClick={handleRevalidate}
               disabled={isValidating}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-content-secondary hover:text-content-primary bg-white border border-border rounded-lg hover:bg-surface-subtle transition-colors shadow-xs"
+              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-content-secondary hover:text-content-primary bg-white border border-border rounded-lg hover:bg-surface-subtle transition-colors shadow-xs"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${isValidating ? 'animate-spin text-teal' : ''}`} />
               <span>{isValidating ? 'Validating...' : 'Re-run Validation'}</span>
@@ -257,7 +269,7 @@ export default function ValidationReview() {
             <button
               type="button"
               onClick={downloadValidationReport}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-content-secondary hover:text-content-primary bg-white border border-border rounded-lg hover:bg-surface-subtle transition-colors shadow-xs"
+              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-content-secondary hover:text-content-primary bg-white border border-border rounded-lg hover:bg-surface-subtle transition-colors shadow-xs"
             >
               <FileText className="w-3.5 h-3.5 text-content-muted" />
               <span>Download Report</span>
@@ -265,11 +277,11 @@ export default function ValidationReview() {
 
             <button
               type="button"
-              onClick={() => setIsExportModalOpen(true)}
-              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-teal hover:bg-teal-hover rounded-lg shadow-teal-sm transition-all"
+              onClick={() => navigate('/app/export')}
+              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-teal hover:bg-teal-hover rounded-lg shadow-teal-sm transition-all cursor-pointer"
             >
-              <Download className="w-3.5 h-3.5" />
-              <span>Export Migration CSV</span>
+              <span>Proceed to Review & Export</span>
+              <ArrowRight className="w-3.5 h-3.5" />
             </button>
           </div>
         }

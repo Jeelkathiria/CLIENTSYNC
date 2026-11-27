@@ -10,7 +10,7 @@
     "prisma:generate": "prisma generate",
     "prisma:migrate": "prisma migrate dev",
     "prisma:studio": "prisma studio",
-    "test": "node tests/health.test.js && node tests/auth.test.js && node tests/schemas.test.js && node tests/transformations.test.js && node tests/salesforce.test.js"
+    "test": "node tests/health.test.js && node tests/auth.test.js && node tests/schemas.test.js && node tests/transformations.test.js && node tests/salesforce.test.js && node tests/pipeline.test.js"
   },
   "dependencies": {
     "@prisma/client": "^5.22.0",

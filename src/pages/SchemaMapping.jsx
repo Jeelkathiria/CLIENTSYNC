@@ -26,6 +26,7 @@ import {
 } from 'lucide-react';
 import PageHeader from '../components/common/PageHeader';
 import EmptyState from '../components/common/EmptyState';
+import MigrationStepIndicator from '../components/common/MigrationStepIndicator';
 import { useApp } from '../context/AppContext';
 import { DATA_TYPES } from '../utils/schemaDetection';
 import {
@@ -34,6 +35,7 @@ import {
   validateMappingConfiguration,
   checkTypeCompatibility,
 } from '../utils/mappingEngine';
+import { PIPELINE_STAGES } from '../utils/pipelineLifecycle';
 import { STARTER_TEMPLATES } from '../data/starterTemplates';
 import SchemaBuilderModal from '../components/mapping/SchemaBuilderModal';
 import SaveTemplateModal from '../components/mapping/SaveTemplateModal';
@@ -341,12 +343,22 @@ export default function SchemaMapping() {
 
   return (
     <div className="space-y-6">
+      {/* 7-Step Migration Indicator */}
+      <MigrationStepIndicator currentStage={PIPELINE_STAGES.MAPPING} />
+
       {/* Page Header with Primary Actions */}
       <PageHeader
         title="CRM Schema Mapping Engine"
         subtitle="Automatic alias matching and manual mapping workspace for CRM migrations."
         actions={
           <div className="flex items-center gap-2 flex-wrap">
+            <button
+              onClick={() => navigate('/app/destination')}
+              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-content-primary bg-white border border-border rounded-lg hover:bg-surface-subtle transition-colors"
+            >
+              <span>← Destination CRM</span>
+            </button>
+
             <button
               onClick={() => setIsSalesforceModalOpen(true)}
               className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-blue-700 bg-blue-50 hover:bg-blue-100 border border-blue-200 rounded-lg transition-colors shadow-xs"

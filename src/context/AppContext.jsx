@@ -7,6 +7,15 @@ import { STARTER_TEMPLATES } from '../data/starterTemplates';
 import { applyTransformations, detectPassedDateFormat, harmonizeDateValue } from '../utils/transformationEngine';
 import { validateTransformedRecords, VALIDATION_STATUS } from '../utils/destinationValidation';
 import { generateMigrationCSV, generateValidationReportCSV, EXPORT_OPTIONS } from '../utils/exportEngine';
+import {
+  PIPELINE_STAGES,
+  STAGE_STATUS,
+  PIPELINE_STATE,
+  createInitialVersions,
+  createInitialStageStatuses,
+  invalidateDownstream as pipelineInvalidateDownstream,
+  isExportAuthorized,
+} from '../utils/pipelineLifecycle';
 
 const AppContext = createContext(null);
 
@@ -344,6 +353,9 @@ export function AppProvider({ children }) {
 
     // 1. Run Source Schema Detection Engine
     const detectedSourceSchema = detectSourceSchema(parsed.headers, parsed.rows);
+    const initialVersions = createInitialVersions();
+    const initialStageStatuses = createInitialStageStatuses();
+    const immutableOriginalRows = JSON.parse(JSON.stringify(parsed.rows));
 
     const newImportData = {
       id: importId,
@@ -354,8 +366,13 @@ export function AppProvider({ children }) {
       uploadedAt: new Date().toISOString(),
       rawContent: content,
       ...parsed,
+      originalRows: immutableOriginalRows, // Preserved immutable original records
       sourceSchema: detectedSourceSchema,
       status: initialStatus,
+      versions: initialVersions,
+      stageStatuses: initialStageStatuses,
+      pipelineState: PIPELINE_STATE.UPLOADED,
+      outdatedReasons: {},
     };
 
     setActiveImport(newImportData);
@@ -379,10 +396,14 @@ export function AppProvider({ children }) {
       targetSystem: 'ClientSync Staging',
       rawContent: content,
       rows: parsed.rows,
+      originalRows: immutableOriginalRows,
       headers: parsed.headers,
       columnMeta: parsed.columnMeta,
       stats: parsed.stats,
       sourceSchema: detectedSourceSchema,
+      versions: initialVersions,
+      stageStatuses: initialStageStatuses,
+      pipelineState: PIPELINE_STATE.UPLOADED,
     };
     setImportHistory(prev => [newHistoryItem, ...prev]);
 
@@ -987,6 +1008,32 @@ export function AppProvider({ children }) {
       ...configData,
     };
     setActiveMappingConfig(updated);
+
+    if (activeImport) {
+      const currentStatuses = activeImport.stageStatuses || createInitialStageStatuses();
+      const currentVersions = activeImport.versions || createInitialVersions();
+      const currentReasons = activeImport.outdatedReasons || {};
+
+      const { updatedStatuses, updatedVersions, updatedReasons } = pipelineInvalidateDownstream(
+        PIPELINE_STAGES.MAPPING,
+        'Field mappings reconfigured',
+        currentStatuses,
+        currentVersions,
+        currentReasons
+      );
+
+      setActiveImport(prev => ({
+        ...prev,
+        stageStatuses: {
+          ...updatedStatuses,
+          [PIPELINE_STAGES.MAPPING]: STAGE_STATUS.COMPLETED,
+        },
+        versions: updatedVersions,
+        outdatedReasons: updatedReasons,
+        pipelineState: PIPELINE_STATE.MAPPING_CONFIRMED,
+      }));
+    }
+
     try {
       fetch('http://localhost:5000/api/schemas/mapping-configs', {
         method: 'POST',
@@ -1034,6 +1081,18 @@ export function AppProvider({ children }) {
 
     const validationResult = validateDataset(activeImport.headers, updatedRows, activeImport.columnMeta);
 
+    const currentStatuses = activeImport.stageStatuses || createInitialStageStatuses();
+    const currentVersions = activeImport.versions || createInitialVersions();
+    const currentReasons = activeImport.outdatedReasons || {};
+
+    const { updatedStatuses, updatedVersions, updatedReasons } = pipelineInvalidateDownstream(
+      PIPELINE_STAGES.TRANSFORMATION,
+      'Data transformations updated or recalculated',
+      currentStatuses,
+      currentVersions,
+      currentReasons
+    );
+
     const updatedImport = {
       ...activeImport,
       rows: validationResult.rows,
@@ -1047,6 +1106,13 @@ export function AppProvider({ children }) {
       transformationWarnings: pipelineResult.warnings,
       isTransformed: true,
       importStatus: validationResult.importStatus,
+      stageStatuses: {
+        ...updatedStatuses,
+        [PIPELINE_STAGES.TRANSFORMATION]: STAGE_STATUS.COMPLETED,
+      },
+      versions: updatedVersions,
+      outdatedReasons: updatedReasons,
+      pipelineState: PIPELINE_STATE.TRANSFORMATION_COMPLETED,
     };
 
     setActiveImport(updatedImport);
@@ -1083,11 +1149,39 @@ export function AppProvider({ children }) {
       { sourceHeaders: activeImport.headers }
     );
 
+    const currentVersions = activeImport.versions || createInitialVersions();
+    valResult.mappingVersion = currentVersions.mappingVersion;
+    valResult.transformationVersion = currentVersions.transformationVersion;
+    valResult.sourceSchemaVersion = currentVersions.sourceSchemaVersion;
+    valResult.destinationSchemaVersion = currentVersions.destinationSchemaVersion;
+    valResult.validatedAt = new Date().toISOString();
+
     setActiveValidationResult(valResult);
+
+    const currentStatuses = activeImport.stageStatuses || createInitialStageStatuses();
+    const newVersions = {
+      ...currentVersions,
+      validationVersion: (currentVersions.validationVersion || 0) + 1,
+    };
+    const newStatuses = {
+      ...currentStatuses,
+      [PIPELINE_STAGES.VALIDATION]: STAGE_STATUS.COMPLETED,
+      [PIPELINE_STAGES.EXPORT]: currentStatuses[PIPELINE_STAGES.EXPORT] === STAGE_STATUS.COMPLETED ? STAGE_STATUS.OUTDATED : currentStatuses[PIPELINE_STAGES.EXPORT],
+    };
+    const newReasons = {
+      ...(activeImport.outdatedReasons || {}),
+    };
+    if (currentStatuses[PIPELINE_STAGES.EXPORT] === STAGE_STATUS.COMPLETED) {
+      newReasons[PIPELINE_STAGES.EXPORT] = 'Validation was re-run with newer records';
+    }
 
     const updatedImport = {
       ...activeImport,
       validationResult: valResult,
+      stageStatuses: newStatuses,
+      versions: newVersions,
+      outdatedReasons: newReasons,
+      pipelineState: PIPELINE_STATE.VALIDATION_COMPLETED,
     };
     setActiveImport(updatedImport);
 
@@ -1188,6 +1282,208 @@ export function AppProvider({ children }) {
 
     addToast('Validation audit report downloaded.', 'info');
     return reportCsv;
+  };
+
+  /**
+   * Pipeline Stage Invalidation: Invalidates downstream stages whenever an upstream stage changes.
+   */
+  const invalidateDownstream = (fromStage, reason = 'Configuration updated') => {
+    if (!activeImport) return;
+    const currentStatuses = activeImport.stageStatuses || createInitialStageStatuses();
+    const currentVersions = activeImport.versions || createInitialVersions();
+    const currentReasons = activeImport.outdatedReasons || {};
+
+    const { updatedStatuses, updatedVersions, updatedReasons } = pipelineInvalidateDownstream(
+      fromStage,
+      reason,
+      currentStatuses,
+      currentVersions,
+      currentReasons
+    );
+
+    const updatedImport = {
+      ...activeImport,
+      stageStatuses: updatedStatuses,
+      versions: updatedVersions,
+      outdatedReasons: updatedReasons,
+    };
+
+    setActiveImport(updatedImport);
+    return updatedImport;
+  };
+
+  /**
+   * Step 2: Update Source Schema Extraction & Column Metadata
+   */
+  const updateSourceSchema = (newSourceSchema) => {
+    if (!activeImport) return;
+    const currentStatuses = activeImport.stageStatuses || createInitialStageStatuses();
+    const currentVersions = activeImport.versions || createInitialVersions();
+    const currentReasons = activeImport.outdatedReasons || {};
+
+    const { updatedStatuses, updatedVersions, updatedReasons } = pipelineInvalidateDownstream(
+      PIPELINE_STAGES.SOURCE_SCHEMA,
+      'Source schema column definitions or types were modified',
+      currentStatuses,
+      currentVersions,
+      currentReasons
+    );
+
+    const updatedImport = {
+      ...activeImport,
+      sourceSchema: newSourceSchema,
+      stageStatuses: {
+        ...updatedStatuses,
+        [PIPELINE_STAGES.SOURCE_SCHEMA]: STAGE_STATUS.COMPLETED,
+      },
+      versions: updatedVersions,
+      outdatedReasons: updatedReasons,
+      pipelineState: PIPELINE_STATE.SCHEMA_DETECTED,
+    };
+
+    setActiveImport(updatedImport);
+    addToast('Source schema configuration saved', 'success');
+    return updatedImport;
+  };
+
+  /**
+   * Step 3: Set Selected Destination CRM Schema
+   */
+  const setSelectedDestinationSchema = (schema) => {
+    if (!activeImport || !schema) return;
+    const currentStatuses = activeImport.stageStatuses || createInitialStageStatuses();
+    const currentVersions = activeImport.versions || createInitialVersions();
+    const currentReasons = activeImport.outdatedReasons || {};
+
+    const { updatedStatuses, updatedVersions, updatedReasons } = pipelineInvalidateDownstream(
+      PIPELINE_STAGES.DESTINATION,
+      `Destination schema changed to "${schema.name}"`,
+      currentStatuses,
+      currentVersions,
+      currentReasons
+    );
+
+    const updatedImport = {
+      ...activeImport,
+      destinationSchemaId: schema.id,
+      destinationSchemaName: schema.name,
+      selectedDestinationSchema: schema,
+      stageStatuses: {
+        ...updatedStatuses,
+        [PIPELINE_STAGES.DESTINATION]: STAGE_STATUS.COMPLETED,
+      },
+      versions: updatedVersions,
+      outdatedReasons: updatedReasons,
+      pipelineState: PIPELINE_STATE.DESTINATION_SELECTED,
+    };
+
+    setActiveImport(updatedImport);
+    setActiveMappingConfig(prev => ({
+      ...(prev || {}),
+      destinationSchemaId: schema.id,
+      destinationSchemaName: schema.name,
+    }));
+
+    addToast(`Selected destination schema: "${schema.name}"`, 'success');
+    return updatedImport;
+  };
+
+  /**
+   * Restore all rows to original uploaded values (Undo all transformations)
+   */
+  const restoreOriginalRows = () => {
+    if (!activeImport || !activeImport.originalRows) {
+      addToast('No original uploaded records found to restore.', 'warning');
+      return;
+    }
+    const restoredRows = JSON.parse(JSON.stringify(activeImport.originalRows));
+    const validationResult = validateDataset(activeImport.headers, restoredRows, activeImport.columnMeta);
+
+    const currentStatuses = activeImport.stageStatuses || createInitialStageStatuses();
+    const currentVersions = activeImport.versions || createInitialVersions();
+    const currentReasons = activeImport.outdatedReasons || {};
+    const { updatedStatuses, updatedVersions, updatedReasons } = pipelineInvalidateDownstream(
+      PIPELINE_STAGES.TRANSFORMATION,
+      'Restored original uploaded records; transformation changes cleared',
+      currentStatuses,
+      currentVersions,
+      currentReasons
+    );
+
+    const updatedImport = {
+      ...activeImport,
+      rows: validationResult.rows,
+      transformedRows: null,
+      transformationStats: null,
+      transformationErrors: [],
+      transformationWarnings: [],
+      _harmonizedDates: false,
+      isTransformed: false,
+      stats: {
+        ...activeImport.stats,
+        ...validationResult.stats,
+      },
+      stageStatuses: {
+        ...updatedStatuses,
+        [PIPELINE_STAGES.TRANSFORMATION]: STAGE_STATUS.NOT_STARTED,
+      },
+      versions: updatedVersions,
+      outdatedReasons: updatedReasons,
+    };
+
+    setActiveImport(updatedImport);
+    addToast('Restored all records to original uploaded values. Transformations reset.', 'info');
+    return updatedImport;
+  };
+
+  /**
+   * Pattern batch propagation: Apply cell correction to all matching rows in dataset
+   */
+  const propagatePatternCorrection = (field, originalValue, correctedValue) => {
+    if (!activeImport || !activeImport.rows) return { count: 0 };
+    let count = 0;
+    const updatedRows = activeImport.rows.map(row => {
+      if (String(row[field] || '').trim() === String(originalValue || '').trim()) {
+        count++;
+        return {
+          ...row,
+          [field]: correctedValue,
+          _transformed: {
+            ...(row._transformed || {}),
+            [field]: correctedValue,
+          },
+          _userEdited: {
+            ...(row._userEdited || {}),
+            [field]: correctedValue,
+          },
+        };
+      }
+      return row;
+    });
+
+    if (count > 0) {
+      const validationResult = validateDataset(activeImport.headers, updatedRows, activeImport.columnMeta);
+      const updatedImport = {
+        ...activeImport,
+        rows: validationResult.rows,
+        transformedRows: updatedRows,
+        stats: {
+          ...activeImport.stats,
+          ...validationResult.stats,
+        },
+      };
+      setActiveImport(updatedImport);
+      invalidateDownstream(PIPELINE_STAGES.TRANSFORMATION, `Propagated correction across ${count} records for "${field}"`);
+      addToast(`Applied correction to ${count} matching records for "${field}"!`, 'success');
+    }
+    return { count };
+  };
+
+  /**
+   * Check if current dataset is authorized to export
+   */
+  const checkCanExport = () => {
+    return isExportAuthorized(activeImport, activeValidationResult);
   };
 
   // ----------------------------------------------------
@@ -1483,6 +1779,12 @@ export function AppProvider({ children }) {
         runDestinationValidation,
         downloadMigrationExport,
         downloadValidationReport,
+        invalidateDownstream,
+        updateSourceSchema,
+        setSelectedDestinationSchema,
+        restoreOriginalRows,
+        propagatePatternCorrection,
+        checkCanExport,
         isMobileSidebarOpen,
         setIsMobileSidebarOpen,
         salesforceConnection,

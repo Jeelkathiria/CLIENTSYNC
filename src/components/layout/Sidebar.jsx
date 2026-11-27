@@ -17,6 +17,9 @@ import {
   Layers,
   Sliders,
   Sparkles,
+  Cloud,
+  FileCode,
+  Download,
   X
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
@@ -29,6 +32,7 @@ export default function Sidebar() {
     activeWorkspace,
     setActiveWorkspace,
     settings,
+    activeImport,
     isMobileSidebarOpen,
     setIsMobileSidebarOpen,
     addToast
@@ -37,12 +41,19 @@ export default function Sidebar() {
   const [isWorkspaceDropdownOpen, setIsWorkspaceDropdownOpen] = useState(false);
   const [isUserMenuOpen, setIsUserMenuOpen] = useState(false);
 
-  const navItems = [
-    { name: 'Overview', path: '/app', icon: LayoutDashboard },
-    { name: 'New Import', path: '/app/import', icon: UploadCloud },
-    { name: 'Schema Mapping', path: '/app/mapping', icon: Layers },
-    { name: 'Transformations', path: '/app/transformations', icon: Sliders },
-    { name: 'Final Validation', path: '/app/validation', icon: ShieldCheck },
+  // 7-Step Guided Migration Pipeline
+  const pipelineSteps = [
+    { step: 1, name: '1. CSV Upload', path: '/app/import', icon: UploadCloud },
+    { step: 2, name: '2. Source Schema', path: '/app/source-schema', icon: FileCode },
+    { step: 3, name: '3. Destination CRM', path: '/app/destination', icon: Cloud },
+    { step: 4, name: '4. Field Mapping', path: '/app/mapping', icon: Layers },
+    { step: 5, name: '5. Transformations', path: '/app/transformations', icon: Sliders },
+    { step: 6, name: '6. Final Validation', path: '/app/validation', icon: ShieldCheck },
+    { step: 7, name: '7. Migration Export', path: '/app/export', icon: Download },
+  ];
+
+  // Additional Data & Management Tools
+  const secondaryNavItems = [
     { name: 'Data Preview', path: '/app/preview', icon: Table },
     { name: 'Import History', path: '/app/history', icon: History },
     { name: 'Customers', path: '/app/customers', icon: Users },
@@ -126,32 +137,92 @@ export default function Sidebar() {
       </div>
 
       {/* Navigation Links */}
-      <div className="flex-1 py-4 px-3 space-y-1 overflow-y-auto">
-        <div className="px-3 pb-2 text-[10px] uppercase tracking-wider font-semibold text-slate-400">
-          Main Menu
+      <div className="flex-1 py-3 px-3 space-y-4 overflow-y-auto">
+        {/* Dashboard Overview */}
+        <div>
+          <NavLink
+            to="/app"
+            end
+            onClick={() => setIsMobileSidebarOpen(false)}
+            className={({ isActive }) =>
+              `flex items-center gap-3 px-3 py-2 rounded-lg text-xs font-medium transition-all duration-150 ${
+                isActive
+                  ? 'bg-teal/15 text-teal border-l-2 border-teal shadow-sm font-semibold'
+                  : 'text-slate-300 hover:text-white hover:bg-navy-800/80'
+              }`
+            }
+          >
+            <LayoutDashboard className="w-4 h-4 text-slate-400" />
+            <span>Dashboard Overview</span>
+          </NavLink>
         </div>
-        {navItems.map((item) => {
-          const Icon = item.icon;
-          const isActive = location.pathname === item.path;
 
-          return (
-            <NavLink
-              key={item.path}
-              to={item.path}
-              onClick={() => setIsMobileSidebarOpen(false)}
-              className={({ isActive: active }) =>
-                `flex items-center gap-3 px-3 py-2.5 rounded-lg text-xs font-medium transition-all duration-150 ${
-                  active
-                    ? 'bg-teal/15 text-teal border-l-2 border-teal shadow-sm font-semibold'
-                    : 'text-slate-300 hover:text-white hover:bg-navy-800/80'
-                }`
-              }
-            >
-              <Icon className={`w-4 h-4 flex-shrink-0 ${isActive ? 'text-teal' : 'text-slate-400'}`} />
-              <span className="truncate">{item.name}</span>
-            </NavLink>
-          );
-        })}
+        {/* Guided Migration Pipeline */}
+        <div className="space-y-1">
+          <div className="flex items-center justify-between px-3 pb-1.5">
+            <span className="text-[10px] uppercase tracking-wider font-semibold text-slate-400">
+              Migration Pipeline
+            </span>
+            <span className="text-[9px] font-mono px-1.5 py-0.2 rounded bg-teal/20 text-teal font-semibold">
+              7 STEPS
+            </span>
+          </div>
+
+          {pipelineSteps.map((item) => {
+            const Icon = item.icon;
+            const isActive = location.pathname === item.path;
+
+            return (
+              <NavLink
+                key={item.path}
+                to={item.path}
+                onClick={() => setIsMobileSidebarOpen(false)}
+                className={({ isActive: active }) =>
+                  `flex items-center justify-between px-3 py-2 rounded-lg text-xs font-medium transition-all duration-150 ${
+                    active
+                      ? 'bg-teal/15 text-teal border-l-2 border-teal shadow-sm font-semibold'
+                      : 'text-slate-300 hover:text-white hover:bg-navy-800/80'
+                  }`
+                }
+              >
+                <div className="flex items-center gap-2.5 truncate">
+                  <Icon className={`w-3.5 h-3.5 flex-shrink-0 ${isActive ? 'text-teal' : 'text-slate-400'}`} />
+                  <span className="truncate">{item.name}</span>
+                </div>
+              </NavLink>
+            );
+          })}
+        </div>
+
+        {/* Workspace Management Tools */}
+        <div className="space-y-1">
+          <div className="px-3 pb-1.5 text-[10px] uppercase tracking-wider font-semibold text-slate-400">
+            Data & Management
+          </div>
+
+          {secondaryNavItems.map((item) => {
+            const Icon = item.icon;
+            const isActive = location.pathname === item.path;
+
+            return (
+              <NavLink
+                key={item.path}
+                to={item.path}
+                onClick={() => setIsMobileSidebarOpen(false)}
+                className={({ isActive: active }) =>
+                  `flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-medium transition-all duration-150 ${
+                    active
+                      ? 'bg-teal/15 text-teal border-l-2 border-teal shadow-sm font-semibold'
+                      : 'text-slate-300 hover:text-white hover:bg-navy-800/80'
+                  }`
+                }
+              >
+                <Icon className={`w-3.5 h-3.5 flex-shrink-0 ${isActive ? 'text-teal' : 'text-slate-400'}`} />
+                <span className="truncate">{item.name}</span>
+              </NavLink>
+            );
+          })}
+        </div>
 
         {/* Feature badge banner */}
         <div className="pt-6 px-1">

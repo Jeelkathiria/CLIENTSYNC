@@ -26,11 +26,14 @@ import PageHeader from '../components/common/PageHeader';
 import SearchInput from '../components/common/SearchInput';
 import Pagination from '../components/common/Pagination';
 import EmptyState from '../components/common/EmptyState';
+import MigrationStepIndicator from '../components/common/MigrationStepIndicator';
 import { useApp } from '../context/AppContext';
 import {
   executeTransformationPipeline,
   generateDefaultTransformationRules,
+  analyzeDateColumnProfile,
 } from '../utils/transformationEngine';
+import { PIPELINE_STAGES } from '../utils/pipelineLifecycle';
 import RuleConfigModal from '../components/transformations/RuleConfigModal';
 
 export default function Transformations() {
@@ -45,8 +48,13 @@ export default function Transformations() {
     runDestinationValidation,
     updateCell,
     harmonizeDatesToPassedFormat,
+    restoreOriginalRows,
+    propagatePatternCorrection,
     addToast,
   } = useApp();
+
+  // Pattern batch propagation banner state
+  const [propagateCandidate, setPropagateCandidate] = useState(null);
 
   // Selected Field for Rule Config Modal
   const [selectedFieldMapping, setSelectedFieldMapping] = useState(null);
@@ -78,12 +86,37 @@ export default function Transformations() {
 
   const saveEditing = () => {
     if (editingCell) {
+      const fieldKey = editingCell.sourceField || editingCell.destinationField;
+      const targetRow = activeImport?.rows?.find(r =>
+        r._rowNumber == editingCell.rowNumber || r.id == editingCell.rowNumber
+      );
+      const origVal = targetRow ? targetRow[fieldKey] : null;
+
       updateCell(
         editingCell.rowNumber,
-        editingCell.sourceField || editingCell.destinationField,
+        fieldKey,
         editValue,
         editingCell.destinationField
       );
+
+      // Check if other records have identical value for pattern batch propagation
+      if (origVal !== null && origVal !== undefined && editValue !== origVal) {
+        const matchingRows = activeImport?.rows?.filter(r =>
+          String(r[fieldKey] || '').trim() === String(origVal).trim() &&
+          r._rowNumber != editingCell.rowNumber
+        ) || [];
+
+        if (matchingRows.length > 0) {
+          setPropagateCandidate({
+            sourceField: fieldKey,
+            destinationField: editingCell.destinationField,
+            originalValue: origVal,
+            correctedValue: editValue,
+            count: matchingRows.length,
+          });
+        }
+      }
+
       setEditingCell(null);
       setEditValue('');
       addToast(`Updated row #${editingCell.rowNumber} (${editingCell.destinationField})`, 'success');
@@ -264,8 +297,25 @@ export default function Transformations() {
     );
   }
 
+  // Column-level Date Profiles
+  const dateProfiles = useMemo(() => {
+    if (!activeImport || !activeImport.rows || activeImport.rows.length === 0) return [];
+    const dateMappings = mappings.filter(m => {
+      const destField = destinationFields.find(f => f.name === m.destinationField);
+      return destField?.dataType === 'Date' || /(date|birthday|dob|created|joined|expiry)/i.test(m.sourceColumn);
+    });
+
+    return dateMappings.map(m => {
+      const colValues = activeImport.rows.map(r => r[m.sourceColumn]);
+      return analyzeDateColumnProfile(colValues, m.sourceColumn);
+    });
+  }, [activeImport, mappings, destinationFields]);
+
   return (
     <div className="space-y-6">
+      {/* 7-Step Migration Indicator */}
+      <MigrationStepIndicator currentStage={PIPELINE_STAGES.TRANSFORMATION} />
+
       {/* Page Header */}
       <PageHeader
         title="Data Transformation Engine"
@@ -280,6 +330,17 @@ export default function Transformations() {
               <span>Back to Schema Mapping</span>
             </button>
 
+            {activeImport?.originalRows && (
+              <button
+                type="button"
+                onClick={restoreOriginalRows}
+                className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-rose-700 bg-rose-50 border border-rose-200 rounded-lg hover:bg-rose-100 transition-colors"
+                title="Undo transformations and revert back to immutable original uploaded records"
+              >
+                <span>Restore Original Records</span>
+              </button>
+            )}
+
             <button
               onClick={handleConfirmAndApply}
               className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-content-primary bg-white border border-border rounded-lg hover:bg-surface-subtle transition-colors shadow-xs"
@@ -289,7 +350,7 @@ export default function Transformations() {
 
             <button
               onClick={handleProceedToValidation}
-              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-teal hover:bg-teal-hover rounded-lg shadow-teal-sm transition-all"
+              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-teal hover:bg-teal-hover rounded-lg shadow-teal-sm transition-all cursor-pointer"
             >
               <ShieldCheck className="w-3.5 h-3.5" />
               <span>Proceed to Final Validation</span>
@@ -298,6 +359,86 @@ export default function Transformations() {
           </div>
         }
       />
+
+      {/* Pattern Batch Propagation Toast/Banner */}
+      {propagateCandidate && (
+        <div className="p-4 bg-teal/10 border border-teal/30 rounded-xl flex items-center justify-between gap-4 shadow-xs">
+          <div className="flex items-center gap-3">
+            <div className="w-9 h-9 rounded-lg bg-teal text-white flex items-center justify-center flex-shrink-0">
+              <Sparkles className="w-5 h-5" />
+            </div>
+            <div>
+              <h4 className="text-xs font-bold text-teal-900">Pattern Batch Propagation Available</h4>
+              <p className="text-xs text-teal-800">
+                Found <strong>{propagateCandidate.count}</strong> other record(s) with identical value <code className="font-mono font-bold bg-white/70 px-1 py-0.5 rounded">"{propagateCandidate.originalValue}"</code> in column <strong>"{propagateCandidate.sourceField}"</strong>. Apply your manual correction to all matching records with one click?
+              </p>
+            </div>
+          </div>
+          <div className="flex items-center gap-2 flex-shrink-0">
+            <button
+              onClick={() => {
+                propagatePatternCorrection(
+                  propagateCandidate.sourceField,
+                  propagateCandidate.originalValue,
+                  propagateCandidate.correctedValue
+                );
+                setPropagateCandidate(null);
+              }}
+              className="px-3.5 py-1.5 text-xs font-semibold text-white bg-teal hover:bg-teal-hover rounded-lg shadow-teal-sm cursor-pointer"
+            >
+              Apply to all {propagateCandidate.count} records
+            </button>
+            <button
+              onClick={() => setPropagateCandidate(null)}
+              className="p-1.5 text-teal-700 hover:text-teal-900 rounded-lg hover:bg-teal/20 transition-colors"
+              title="Dismiss"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Date Column Profile Diagnostics */}
+      {dateProfiles.length > 0 && (
+        <div className="space-y-2">
+          <div className="flex items-center justify-between text-xs font-semibold text-content-primary">
+            <span>Date Columns Analysis & Format Profiles</span>
+            <span className="text-[11px] text-content-muted font-normal">Dataset-level format consistency</span>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+            {dateProfiles.map(dp => (
+              <div key={dp.columnHeader} className="p-3.5 bg-white border border-border rounded-xl shadow-xs space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="font-semibold text-xs text-content-primary font-mono">{dp.columnHeader}</span>
+                  <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
+                    Format: {dp.dominantFormat}
+                  </span>
+                </div>
+                <div className="grid grid-cols-3 gap-1.5 text-center text-xs">
+                  <div className="p-1 bg-surface-subtle rounded">
+                    <span className="text-[9px] text-content-muted block uppercase">Valid</span>
+                    <span className="font-mono font-bold text-emerald-600">{dp.normalizedCount}</span>
+                  </div>
+                  <div className="p-1 bg-surface-subtle rounded">
+                    <span className="text-[9px] text-content-muted block uppercase">Ambiguous</span>
+                    <span className="font-mono font-bold text-amber-600">{dp.ambiguousCount}</span>
+                  </div>
+                  <div className="p-1 bg-surface-subtle rounded">
+                    <span className="text-[9px] text-content-muted block uppercase">Invalid</span>
+                    <span className="font-mono font-bold text-rose-600">{dp.invalidCount}</span>
+                  </div>
+                </div>
+                {dp.textMonthCount > 0 && (
+                  <p className="text-[11px] text-content-secondary leading-tight">
+                    Contains {dp.textMonthCount} textual months (e.g. "03-Aug-2026") harmonized to {dp.dominantFormat}.
+                  </p>
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* Metrics Summary Bar */}
       <div className="bg-white rounded-card border border-border p-4 shadow-card flex flex-wrap items-center justify-between gap-4">
