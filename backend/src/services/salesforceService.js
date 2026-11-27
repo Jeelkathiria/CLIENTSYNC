@@ -57,7 +57,7 @@ const SYSTEM_OBJECT_SUFFIXES = [
 /**
  * Generates the Salesforce OAuth 2.0 authorization URL for starting connection.
  */
-export function getAuthorizationUrl({ workspaceId, userId, environment = 'production' }) {
+export function getAuthorizationUrl({ workspaceId, userId, environment = 'production', scope = null }) {
   if (!workspaceId) {
     throw new Error('workspaceId is required to generate Salesforce authorization URL');
   }
@@ -80,12 +80,17 @@ export function getAuthorizationUrl({ workspaceId, userId, environment = 'produc
     response_type: 'code',
     client_id: config.salesforce.clientId,
     redirect_uri: config.salesforce.redirectUri,
-    scope: 'api refresh_token id web',
     state,
     prompt: 'consent',
     code_challenge: codeChallenge,
     code_challenge_method: 'S256',
   });
+
+  // Only pass scope if explicitly requested; omitting scope allows Salesforce
+  // to dynamically grant all scopes enabled on the External Client App definition.
+  if (scope) {
+    params.set('scope', scope);
+  }
 
   const isSampleClientId =
     !config.salesforce.clientId ||
