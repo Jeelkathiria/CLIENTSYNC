@@ -1,0 +1,43 @@
+version: '3.8'
+
+services:
+  # PostgreSQL Database for ClientSync Multi-Tenant SaaS
+  postgres:
+    image: postgres:16-alpine
+    container_name: clientsync-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: clientsync_user
+      POSTGRES_PASSWORD: clientsync_secure_pass
+      POSTGRES_DB: clientsync_db
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U clientsync_user -d clientsync_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  # Redis for BullMQ Ingestion Queues & Distributed Workers
+  redis:
+    image: redis:7-alpine
+    container_name: clientsync-redis
+    restart: unless-stopped
+    command: redis-server --appendonly yes
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  postgres_data:
+    driver: local
+  redis_data:
+    driver: local

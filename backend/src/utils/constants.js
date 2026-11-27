@@ -1,0 +1,50 @@
+export const WorkspaceRole = {
+  OWNER: 'OWNER',
+  ADMIN: 'ADMIN',
+  MEMBER: 'MEMBER',
+};
+
+export const ImportStatus = {
+  UPLOADED: 'UPLOADED',
+  ANALYZING: 'ANALYZING',
+  MAPPING: 'MAPPING',
+  VALIDATING: 'VALIDATING',
+  READY: 'READY',
+  MIGRATING: 'MIGRATING',
+  COMPLETED: 'COMPLETED',
+  FAILED: 'FAILED',
+};
+
+export const RecordStatus = {
+  RAW: 'RAW',
+  VALID: 'VALID',
+  WARNING: 'WARNING',
+  INVALID: 'INVALID',
+  MIGRATED: 'MIGRATED',
+};
+
+export const IssueSeverity = {
+  INFO: 'INFO',
+  WARNING: 'WARNING',
+  ERROR: 'ERROR',
+};
+
+export const JobStatus = {
+  PENDING: 'PENDING',
+  RUNNING: 'RUNNING',
+  COMPLETED: 'COMPLETED',
+  FAILED: 'FAILED',
+};
+
+export const HTTP_STATUS = {
+  OK: 200,
+  CREATED: 201,
+  BAD_REQUEST: 400,
+  UNAUTHORIZED: 401,
+  FORBIDDEN: 403,
+  NOT_FOUND: 404,
+  CONFLICT: 409,
+  UNPROCESSABLE_ENTITY: 422,
+  INTERNAL_SERVER_ERROR: 500,
+  SERVICE_UNAVAILABLE: 503,
+};

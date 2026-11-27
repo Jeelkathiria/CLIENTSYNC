@@ -1,0 +1,476 @@
+// Prisma Schema for ClientSync SaaS
+// Customer Data Onboarding and Bulk Migration Platform
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ----------------------------------------------------
+// ENUMS
+// ----------------------------------------------------
+
+enum WorkspaceRole {
+  OWNER
+  ADMIN
+  MEMBER
+}
+
+enum ImportStatus {
+  UPLOADED
+  ANALYZING
+  MAPPING
+  VALIDATING
+  READY
+  MIGRATING
+  COMPLETED
+  FAILED
+}
+
+enum RecordStatus {
+  RAW
+  VALID
+  WARNING
+  INVALID
+  MIGRATED
+}
+
+enum IssueSeverity {
+  INFO
+  WARNING
+  ERROR
+}
+
+enum JobStatus {
+  PENDING
+  RUNNING
+  COMPLETED
+  FAILED
+}
+
+// ----------------------------------------------------
+// CORE USER & TENANT MODELS
+// ----------------------------------------------------
+
+model User {
+  id               String            @id @default(uuid())
+  name             String
+  email            String            @unique
+  passwordHash     String
+  createdAt        DateTime          @default(now())
+  updatedAt        DateTime          @updatedAt
+
+  ownedWorkspaces  Workspace[]       @relation("WorkspaceOwner")
+  workspaceMembers WorkspaceMember[]
+  uploads          Import[]          @relation("UserImports")
+
+  @@map("users")
+}
+
+model Workspace {
+  id                 String                 @id @default(uuid())
+  name               String
+  ownerId            String
+  createdAt          DateTime               @default(now())
+  updatedAt          DateTime               @updatedAt
+
+  owner              User                   @relation("WorkspaceOwner", fields: [ownerId], references: [id], onDelete: Cascade)
+  members            WorkspaceMember[]
+  imports            Import[]
+  destinationSchemas DestinationSchema[]
+  mappingConfigs     MappingConfiguration[]
+  mappingTemplates   MappingTemplate[]
+  transformationJobs TransformationJob[]
+  validationRuns     ValidationRun[]
+  exports            Export[]
+  salesforceConnection SalesforceConnection?
+
+  @@index([ownerId])
+  @@map("workspaces")
+}
+
+model WorkspaceMember {
+  id          String        @id @default(uuid())
+  userId      String
+  workspaceId String
+  role        WorkspaceRole @default(MEMBER)
+  createdAt   DateTime      @default(now())
+
+  user        User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  workspace   Workspace     @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, workspaceId])
+  @@index([workspaceId])
+  @@index([userId])
+  @@map("workspace_members")
+}
+
+// ----------------------------------------------------
+// DATA INGESTION & WORKFLOW MODELS
+// ----------------------------------------------------
+
+model Import {
+  id               String          @id @default(uuid())
+  workspaceId      String
+  uploadedBy       String
+  originalFileName String
+  fileHash         String?
+  fileSize         BigInt          @default(0)
+  totalRows        Int             @default(0)
+  totalColumns     Int             @default(0)
+  status           ImportStatus    @default(UPLOADED)
+  createdAt        DateTime        @default(now())
+  updatedAt        DateTime        @updatedAt
+
+  workspace        Workspace       @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  uploader         User            @relation("UserImports", fields: [uploadedBy], references: [id], onDelete: Restrict)
+  columns          ImportColumn[]
+  columnMappings   ColumnMapping[]
+  records          ImportRecord[]
+  migrationJobs    MigrationJob[]
+  mappingConfigs   MappingConfiguration[]
+  transformationJobs TransformationJob[]
+  validationRuns     ValidationRun[]
+  exports            Export[]
+
+  @@index([workspaceId])
+  @@index([workspaceId, fileHash])
+  @@index([workspaceId, originalFileName])
+  @@index([uploadedBy])
+  @@index([status])
+  @@map("imports")
+}
+
+model ImportColumn {
+  id               String   @id @default(uuid())
+  importId         String
+  columnName       String
+  detectedDataType String   @default("string")
+  isNullable       Boolean  @default(true)
+
+  import           Import   @relation(fields: [importId], references: [id], onDelete: Cascade)
+
+  @@index([importId])
+  @@map("import_columns")
+}
+
+model ColumnMapping {
+  id                 String   @id @default(uuid())
+  importId           String
+  sourceColumn       String
+  destinationColumn  String
+  transformationRule String?  @db.Text
+
+  import             Import   @relation(fields: [importId], references: [id], onDelete: Cascade)
+
+  @@unique([importId, sourceColumn])
+  @@index([importId])
+  @@map("column_mappings")
+}
+
+model ImportRecord {
+  id               String            @id @default(uuid())
+  importId         String
+  rowNumber        Int
+  rawData          Json
+  transformedData  Json?
+  status           RecordStatus      @default(RAW)
+  createdAt        DateTime          @default(now())
+
+  import           Import            @relation(fields: [importId], references: [id], onDelete: Cascade)
+  validationIssues ValidationIssue[]
+
+  @@index([importId])
+  @@index([importId, status])
+  @@index([importId, rowNumber])
+  @@map("import_records")
+}
+
+model ValidationIssue {
+  id             String        @id @default(uuid())
+  importRecordId String
+  columnName     String?
+  issueType      String
+  severity       IssueSeverity @default(ERROR)
+  message        String
+  createdAt      DateTime      @default(now())
+
+  importRecord   ImportRecord  @relation(fields: [importRecordId], references: [id], onDelete: Cascade)
+
+  @@index([importRecordId])
+  @@index([severity])
+  @@map("validation_issues")
+}
+
+model MigrationJob {
+  id                String       @id @default(uuid())
+  importId          String
+  status            JobStatus    @default(PENDING)
+  totalRecords      Int          @default(0)
+  processedRecords  Int          @default(0)
+  successfulRecords Int          @default(0)
+  failedRecords     Int          @default(0)
+  startedAt         DateTime?
+  completedAt       DateTime?
+  errorMessage      String?      @db.Text
+  createdAt         DateTime     @default(now())
+  updatedAt         DateTime     @updatedAt
+
+  import            Import       @relation(fields: [importId], references: [id], onDelete: Cascade)
+
+  @@index([importId])
+  @@index([status])
+  @@map("migration_jobs")
+}
+
+// ----------------------------------------------------
+// GENERIC CRM SCHEMA & MAPPING ENGINE MODELS
+// ----------------------------------------------------
+
+enum FieldDataType {
+  String
+  Integer
+  Decimal
+  Boolean
+  Date
+  Email
+  Phone
+}
+
+model DestinationSchema {
+  id              String                  @id @default(uuid())
+  workspaceId     String
+  name            String
+  description     String?
+  isTemplate      Boolean                 @default(false)
+  templateKey     String?
+  provider        String                  @default("generic") // "salesforce", "generic", etc.
+  salesforceOrgId String?
+  objectApiName   String?
+  objectLabel     String?
+  isCustomObject  Boolean                 @default(false)
+  lastSyncedAt    DateTime?
+  createdAt       DateTime                @default(now())
+  updatedAt       DateTime                @updatedAt
+
+  workspace       Workspace               @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  fields          DestinationField[]
+  mappings        MappingConfiguration[]
+  templates       MappingTemplate[]
+
+  @@index([workspaceId])
+  @@index([isTemplate])
+  @@index([provider])
+  @@index([salesforceOrgId])
+  @@map("destination_schemas")
+}
+
+model DestinationField {
+  id                 String            @id @default(uuid())
+  schemaId           String
+  name               String
+  apiName            String?
+  label              String?
+  dataType           FieldDataType     @default(String)
+  isRequired         Boolean           @default(false)
+  isCustom           Boolean           @default(false)
+  isCreateable       Boolean           @default(true)
+  isUpdateable       Boolean           @default(true)
+  isCalculated       Boolean           @default(false)
+  isNillable         Boolean           @default(true)
+  length             Int?
+  precision          Int?
+  scale              Int?
+  defaultValue       String?
+  picklistValues     Json?
+  restrictedPicklist Boolean           @default(false)
+  relationshipName   String?
+  referenceTo        Json?
+  description        String?
+  orderIndex         Int               @default(0)
+  isActive           Boolean           @default(true)
+  createdAt          DateTime          @default(now())
+  updatedAt          DateTime          @updatedAt
+
+  schema             DestinationSchema @relation(fields: [schemaId], references: [id], onDelete: Cascade)
+
+  @@unique([schemaId, name])
+  @@index([schemaId])
+  @@index([isActive])
+  @@map("destination_fields")
+}
+
+model MappingConfiguration {
+  id                  String               @id @default(uuid())
+  workspaceId         String
+  importId            String?
+  destinationSchemaId String
+  name                String?
+  status              String               @default("DRAFT")
+  createdAt           DateTime             @default(now())
+  updatedAt           DateTime             @updatedAt
+
+  workspace           Workspace            @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  import              Import?              @relation(fields: [importId], references: [id], onDelete: SetNull)
+  destinationSchema   DestinationSchema    @relation(fields: [destinationSchemaId], references: [id], onDelete: Restrict)
+  fieldMappings       FieldMapping[]
+
+  @@index([workspaceId])
+  @@index([importId])
+  @@index([destinationSchemaId])
+  @@map("mapping_configurations")
+}
+
+model FieldMapping {
+  id                 String               @id @default(uuid())
+  mappingConfigId    String
+  sourceColumn       String
+  sourceType         String?
+  destinationField   String
+  destinationType    String?
+  confidence         String               @default("High confidence")
+  score              Float                @default(1.0)
+  isConfirmed        Boolean              @default(false)
+  transformationRule String?              @db.Text
+  createdAt          DateTime             @default(now())
+
+  mappingConfig      MappingConfiguration @relation(fields: [mappingConfigId], references: [id], onDelete: Cascade)
+
+  @@index([mappingConfigId])
+  @@index([mappingConfigId, sourceColumn])
+  @@map("field_mappings")
+}
+
+model MappingTemplate {
+  id                  String             @id @default(uuid())
+  workspaceId         String
+  name                String
+  description         String?
+  sourceSignature     String
+  destinationSchemaId String
+  mappingsJson        Json
+  createdAt           DateTime           @default(now())
+  updatedAt           DateTime           @updatedAt
+
+  workspace           Workspace          @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  destinationSchema   DestinationSchema  @relation(fields: [destinationSchemaId], references: [id], onDelete: Restrict)
+
+  @@index([workspaceId])
+  @@index([workspaceId, sourceSignature])
+  @@map("mapping_templates")
+}
+
+model TransformationJob {
+  id               String    @id @default(uuid())
+  workspaceId      String
+  importId         String
+  status           String    @default("COMPLETED")
+  totalRecords     Int       @default(0)
+  transformedCount Int       @default(0)
+  errorCount       Int       @default(0)
+  warningCount     Int       @default(0)
+  rulesApplied     Json
+  errorsSummary    Json?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  workspace        Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  import           Import    @relation(fields: [importId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId])
+  @@index([importId])
+  @@map("transformation_jobs")
+}
+
+// ----------------------------------------------------
+// PHASE 3C: DESTINATION SCHEMA VALIDATION & EXPORT MODELS
+// ----------------------------------------------------
+
+model ValidationRun {
+  id                  String             @id @default(uuid())
+  workspaceId         String
+  importId            String
+  destinationSchemaId String?
+  status              String             @default("VALIDATED") // READY, WARNING, BLOCKED
+  totalRecords        Int                @default(0)
+  readyCount          Int                @default(0)
+  warningCount        Int                @default(0)
+  blockedCount        Int                @default(0)
+  errorCount          Int                @default(0)
+  duplicateCount      Int                @default(0)
+  summary             Json?
+  recordsSummary      Json?
+  createdAt           DateTime           @default(now())
+  updatedAt           DateTime           @updatedAt
+
+  workspace           Workspace          @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  import              Import             @relation(fields: [importId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId])
+  @@index([importId])
+  @@index([status])
+  @@map("validation_runs")
+}
+
+model Export {
+  id               String    @id @default(uuid())
+  workspaceId      String
+  importId         String
+  exportType       String    @default("READY_AND_WARNING") // READY_AND_WARNING, READY_ONLY, ALL_RECORDS
+  fileName         String
+  fileSize         Int       @default(0)
+  totalRecords     Int       @default(0)
+  exportedRecords  Int       @default(0)
+  excludedRecords  Int       @default(0)
+  downloadUrl      String?
+  csvContent       String?   @db.Text
+  status           String    @default("COMPLETED")
+  createdAt        DateTime  @default(now())
+
+  workspace        Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  import           Import    @relation(fields: [importId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId])
+  @@index([importId])
+  @@index([exportType])
+  @@map("exports")
+}
+
+// ----------------------------------------------------
+// PHASE 3D: SALESFORCE DYNAMIC INTEGRATION MODELS
+// ----------------------------------------------------
+
+model SalesforceConnection {
+  id                    String    @id @default(uuid())
+  workspaceId           String    @unique
+  connectedBy           String
+  organizationId        String
+  organizationName      String?
+  instanceUrl           String
+  loginUrl              String    @default("https://login.salesforce.com")
+  encryptedAccessToken  String    @db.Text
+  encryptedRefreshToken String?   @db.Text
+  tokenExpiry           DateTime?
+  status                String    @default("CONNECTED") // CONNECTED, EXPIRED, REVOKED, DISCONNECTED
+  environment           String    @default("production") // production, sandbox
+  userEmail             String?
+  userName              String?
+  userId                String?
+  lastSyncedAt          DateTime?
+  metadataSummary       Json?
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+
+  workspace             Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId])
+  @@index([organizationId])
+  @@map("salesforce_connections")
+}
+
+
+

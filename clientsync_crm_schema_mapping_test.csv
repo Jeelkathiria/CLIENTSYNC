@@ -1,0 +1,7 @@
+cust_name,cust_email,mobile_no,joining_date,annual_rev,employee_count,is_active,company
+"  Jeel Kathiria  ",jeel@gmail.com," (555) 234-5678 ",25-11-2026,"$1,250.75","  150  ",YES,"  Acme Corp  "
+"ALEX RIVERA",alex@corp.co.uk,"+44 20 7946 0958",25/11/2026,"€4,500.50","2,500",0,"Initech LLC"
+"maria garcia",maria@domain.com,"+91 98765 43210",2026/11/25,12000,50,TRUE,"Globex Ltd"
+"John Doe",john@enterprise.com,9876543210,05/06/2026,"$999.00",25,N,"Hooli Inc"
+"Error Record",bad_email,123,2026-02-31,not_a_number,invalid_int,maybe,"Wayne Enterprises"
+"",empty@test.com,"",12-10-2026,"$0.00",0,FALSE,""
